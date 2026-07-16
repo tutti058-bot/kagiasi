@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>日経225先物 鍵足チャート</title>
+<style>
+  :root{
+    --bg:#0b0e14;
+    --panel:#12161f;
+    --panel2:#171c27;
+    --border:#232938;
+    --text:#e6e9ef;
+    --text-dim:#8b93a7;
+    --thick:#e5484d;   /* 陽転(厚い線) */
+    --thin:#3b82f6;    /* 陰転(細い線) */
+    --profit:#22c55e;  /* 損益プラス */
+    --amber:#f5a623;
+    --mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    --ui: -apple-system, BlinkMacSystemFont, "Hiragino Kaku Gothic ProN", "Yu Gothic", "Segoe UI", sans-serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--ui);}
+  .wrap{max-width:920px;margin:0 auto;padding:16px 14px 40px;}
+  header{padding:6px 0 18px;border-bottom:1px solid var(--border);margin-bottom:16px;}
+  .eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--amber);text-transform:uppercase;}
+  h1{font-size:20px;margin:6px 0 2px;font-weight:700;letter-spacing:.01em;}
+  .sub{font-family:var(--mono);font-size:12px;color:var(--text-dim);}
+
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px;}
+  .panel h2{font-size:12px;color:var(--text-dim);margin:0 0 10px;letter-spacing:.06em;font-weight:600;text-transform:uppercase;font-family:var(--mono);}
+
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  label{font-size:12px;color:var(--text-dim);white-space:nowrap;}
+  input[type=number], input[type=text], textarea{
+    background:var(--panel2);border:1px solid var(--border);color:var(--text);
+    border-radius:7px;padding:9px 10px;font-family:var(--mono);font-size:14px;
+    outline:none;
+  }
+  input:focus, textarea:focus{border-color:var(--amber);}
+  input[type=number]{width:110px;}
+  #priceInput{flex:1;min-width:140px;}
+  textarea{width:100%;min-height:70px;resize:vertical;}
+
+  button{
+    background:var(--panel2);color:var(--text);border:1px solid var(--border);
+    border-radius:7px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;
+    font-family:var(--ui);
+  }
+  button:hover{border-color:var(--amber);}
+  button.primary{background:var(--amber);color:#1a1200;border-color:var(--amber);}
+  button.primary:hover{filter:brightness(1.08);}
+  button.ghost{background:transparent;}
+  button.danger:hover{border-color:var(--thick);color:var(--thick);}
+  button:disabled{opacity:.4;cursor:not-allowed;}
+
+  .toggleLink{font-size:12px;color:var(--amber);cursor:pointer;text-decoration:underline;background:none;border:none;padding:0;font-weight:500;}
+
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;}
+  .stat{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;}
+  .stat .k{font-size:11px;color:var(--text-dim);font-family:var(--mono);}
+  .stat .v{font-size:18px;font-weight:700;font-family:var(--mono);margin-top:2px;}
+  .v.thick{color:var(--thick);}
+  .v.thin{color:var(--thin);}
+  .v.profit{color:var(--profit);}
+  .v.loss{color:var(--thick);}
+
+  .chartArea{display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--panel);}
+  .yAxis{flex:0 0 58px;border-right:1px solid var(--border);position:relative;background:var(--panel);}
+  .yAxis span{position:absolute;right:8px;transform:translateY(-50%);font-family:var(--mono);font-size:11px;color:var(--text-dim);}
+  .scrollBox{overflow-x:auto;flex:1;}
+  svg{display:block;}
+  .empty{padding:40px 20px;text-align:center;color:var(--text-dim);font-size:13px;}
+
+  .log{max-height:220px;overflow-y:auto;font-family:var(--mono);font-size:12.5px;}
+  .log table{width:100%;border-collapse:collapse;}
+  .log th{text-align:left;color:var(--text-dim);font-weight:600;font-size:11px;padding:4px 6px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--panel);}
+  .log td{padding:4px 6px;border-bottom:1px solid var(--border);}
+  .log tr:last-child td{border-bottom:none;}
+  .delBtn{background:none;border:none;color:var(--text-dim);cursor:pointer;font-size:13px;padding:0 4px;}
+  .delBtn:hover{color:var(--thick);}
+
+  .footRow{display:flex;justify-content:space-between;align-items:center;margin-top:10px;}
+  .hint{font-size:11.5px;color:var(--text-dim);line-height:1.5;margin-top:8px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">KAGI CHART / 鍵足</div>
+    <h1>日経225先物 鍵足チャート</h1>
+    <div class="sub" id="subLine">価格を入力していくと自動で描画されます</div>
+  </header>
+
+  <div class="panel">
+    <h2>ルール設定</h2>
+    <div class="row" style="margin-bottom:10px;">
+      <label for="reversalInput">転換幅(円)</label>
+      <input type="number" id="reversalInput" value="100" min="1" step="5">
+      <span class="hint" style="margin:0;">前の終値からこの幅以上動いたらチェック(転換)</span>
+    </div>
+    <div class="row">
+      <label for="breakoutInput">ブレイク幅(円)</label>
+      <input type="number" id="breakoutInput" value="10" min="1" step="1">
+      <span class="hint" style="margin:0;">前の山/谷をこの幅以上更新したら売買シグナル</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>データ入力</h2>
+    <div class="row">
+      <input type="text" id="priceInput" inputmode="decimal" placeholder="10分足の終値を入力 例: 39250" autocomplete="off">
+      <button class="primary" id="addBtn">追加</button>
+      <button class="ghost" id="undoBtn">元に戻す</button>
+      <button class="ghost danger" id="clearBtn">全消去</button>
+    </div>
+    <div class="footRow">
+      <button class="toggleLink" id="bulkToggle">複数まとめて貼り付ける</button>
+    </div>
+    <div id="bulkArea" style="display:none;margin-top:10px;">
+      <textarea id="bulkInput" placeholder="改行・カンマ・スペース区切りで複数の価格を貼り付け&#10;例:&#10;39250&#10;39310&#10;39180"></textarea>
+      <div class="row" style="margin-top:8px;">
+        <button class="primary" id="bulkAddBtn">まとめて追加</button>
+      </div>
+    </div>
+    <div class="hint">Enterキーでも追加できます。データはこのブラウザに自動保存され、同じ端末・同じブラウザで開く限り消えずに続きから入力できます。</div>
+  </div>
+
+  <div class="panel">
+    <h2>現在の状況</h2>
+    <div class="stats">
+      <div class="stat"><div class="k">最新値</div><div class="v" id="statLatest">—</div></div>
+      <div class="stat"><div class="k">現在のシグナル</div><div class="v" id="statDir">—</div></div>
+      <div class="stat"><div class="k">累計損益</div><div class="v" id="statPnl">—</div></div>
+      <div class="stat"><div class="k">転換回数</div><div class="v" id="statCols">0</div></div>
+      <div class="stat"><div class="k">入力件数</div><div class="v" id="statCount">0</div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>期間別損益</h2>
+    <div class="stats">
+      <div class="stat"><div class="k">本日</div><div class="v" id="pnlDay">—</div></div>
+      <div class="stat"><div class="k">今週</div><div class="v" id="pnlWeek">—</div></div>
+      <div class="stat"><div class="k">今月</div><div class="v" id="pnlMonth">—</div></div>
+      <div class="stat"><div class="k">今年</div><div class="v" id="pnlYear">—</div></div>
+    </div>
+    <div class="hint">週は月曜始まり。以前(年情報のない古い形式)のデータは期間集計に含まれません。</div>
+  </div>
+
+  <div class="panel">
+    <h2>鍵足チャート</h2>
+    <div class="chartArea">
+      <div class="yAxis" id="yAxis"></div>
+      <div class="scrollBox" id="scrollBox">
+        <svg id="chartSvg"></svg>
+        <div class="empty" id="emptyMsg" style="display:none;">価格を2件以上入力し、転換幅以上の値動きがあると鍵足が描画されます。</div>
+      </div>
+    </div>
+    <div class="hint">
+      <span style="color:var(--thick);font-weight:700;">■ 赤(太線)</span> = 上げ &nbsp;&nbsp;
+      <span style="color:var(--thin);font-weight:700;">■ 青(細線)</span> = 下げ &nbsp;&nbsp;
+      <span style="font-weight:700;">○ 買い/売り</span> = 前の山/谷をブレイク幅以上更新した注文シグナル
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>売買シグナル履歴</h2>
+    <div class="log">
+      <table>
+        <thead><tr><th>#</th><th>時刻</th><th>価格</th><th>シグナル</th><th>損益</th></tr></thead>
+        <tbody id="signalBody"></tbody>
+      </table>
+    </div>
+    <div class="hint" id="noSignalHint">まだシグナルはありません</div>
+  </div>
+
+  <div class="panel">
+    <h2>入力履歴</h2>
+    <div class="log">
+      <table>
+        <thead><tr><th>#</th><th>価格</th><th>入力時刻</th><th></th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+
+<script>
+(function(){
+  const STORE_KEY = 'nikkei225-kagi-data';
+  let prices = [];   // [{value:number, ts:string}]
+  let reversal = 100;
+  let breakout = 10;
+  let storageOK = true;
+
+  const $ = (id) => document.getElementById(id);
+
+  function loadState(){
+    try{
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw){
+        const data = JSON.parse(raw);
+        prices = Array.isArray(data.prices) ? data.prices : [];
+        reversal = typeof data.reversal === 'number' ? data.reversal : 100;
+        breakout = typeof data.breakout === 'number' ? data.breakout : 10;
+      }
+    }catch(e){
+      storageOK = false;
+      console.error('保存データの読み込みに失敗しました', e);
+    }
+    $('reversalInput').value = reversal;
+    $('breakoutInput').value = breakout;
+    render();
+  }
+
+  function saveState(){
+    try{
+      localStorage.setItem(STORE_KEY, JSON.stringify({prices, reversal, breakout}));
+    }catch(e){
+      storageOK = false;
+      console.error('保存に失敗しました。ブラウザのプライベートモードなどでは保存できない場合があります。', e);
+    }
+  }
+
+  // ---------- Kagi computation ----------
+  // rev: 転換幅(円) - この幅以上逆行したら鍵足が転換する
+  // margin: ブレイク幅(円) - 前の山/谷をこの幅以上更新したら売買シグナル
+  // pts: [{value, ts}] の配列
+  // position(買い/売りのどちらを保持しているか)を管理し、シグナルは必ず買い→売り→買い…と交互になるようにする
+  // ブレイク判定は「転換した瞬間」だけでなく、同じ方向に伸び続けている間もずっとチェックする
+  function computeKagi(pts, rev, margin){
+    const columns = []; // {yStart, yEnd, dir:'up'|'down', thick:bool, signal, signalPrice, signalTs, ts}
+    if (pts.length < 2) return columns; // need at least a move to draw anything
+    let direction = null;
+    let currentExtreme = pts[0].value;
+    let colStart = pts[0].value;
+    let refHigh = null;   // 次の買いシグナル判定に使う直近の山
+    let refLow = null;    // 次の売りシグナル判定に使う直近の谷
+    let position = null;  // null | 'long'(買い保持中) | 'short'(売り保持中)
+
+    function checkBreakout(ts){
+      const c = columns[columns.length - 1];
+      if (!c || c.signal) return; // このカラムで既にシグナル済みなら何もしない
+      if (c.dir === 'up'){
+        if (position !== 'long' && refHigh !== null && c.yEnd >= refHigh + margin){
+          c.signal = 'buy';
+          c.signalPrice = c.yEnd;
+          c.signalTs = ts;
+          position = 'long';
+        }
+      } else {
+        if (position !== 'short' && refLow !== null && c.yEnd <= refLow - margin){
+          c.signal = 'sell';
+          c.signalPrice = c.yEnd;
+          c.signalTs = ts;
+          position = 'short';
+        }
+      }
+    }
+
+    for (let i = 1; i < pts.length; i++){
+      const p = pts[i].value;
+      const ts = pts[i].ts;
+      if (direction === null){
+        if (Math.abs(p - currentExtreme) >= rev){
+          direction = p > currentExtreme ? 'up' : 'down';
+          columns.push({yStart: colStart, yEnd: p, dir: direction, thick: direction === 'up', signal: null, ts});
+          currentExtreme = p;
+          checkBreakout(ts);
+        } else {
+          if (p > currentExtreme) currentExtreme = p;
+          if (p < colStart) colStart = p;
+        }
+      } else if (direction === 'up'){
+        if (p >= currentExtreme){
+          currentExtreme = p;
+          columns[columns.length - 1].yEnd = p;
+          columns[columns.length - 1].ts = ts;
+          checkBreakout(ts);
+        } else if (currentExtreme - p >= rev){
+          // 陰転(下げ・青)
+          refHigh = currentExtreme; // 今の山を、次の買い判定用の基準に更新
+          columns.push({yStart: currentExtreme, yEnd: p, dir: 'down', thick: false, signal: null, ts});
+          direction = 'down';
+          currentExtreme = p;
+          checkBreakout(ts);
+        }
+      } else { // direction === 'down'
+        if (p <= currentExtreme){
+          currentExtreme = p;
+          columns[columns.length - 1].yEnd = p;
+          columns[columns.length - 1].ts = ts;
+          checkBreakout(ts);
+        } else if (p - currentExtreme >= rev){
+          // 陽転(上げ・赤)
+          refLow = currentExtreme; // 今の谷を、次の売り判定用の基準に更新
+          columns.push({yStart: currentExtreme, yEnd: p, dir: 'up', thick: true, signal: null, ts});
+          direction = 'up';
+          currentExtreme = p;
+          checkBreakout(ts);
+        }
+      }
+    }
+    return columns;
+  }
+
+  // 直前のシグナル(ポジション)からの損益をシグナルごとに付与する
+  // 買いシグナルは「次に反転するまで買いポジションを保持している」とみなし、
+  // 次のシグナル(売り)が出た時点の価格差がその買いポジションの損益になる
+  function attachPnL(columns){
+    let prevSignal = null; // {type:'buy'|'sell', price:number}
+    let total = 0;
+    columns.forEach(c => {
+      if (!c.signal) return;
+      if (prevSignal){
+        c.pnl = prevSignal.type === 'buy' ? (c.signalPrice - prevSignal.price) : (prevSignal.price - c.signalPrice);
+        total += c.pnl;
+      } else {
+        c.pnl = null;
+      }
+      prevSignal = {type: c.signal, price: c.signalPrice};
+    });
+    return total;
+  }
+
+  // ---------- 期間別損益 ----------
+  function startOfDay(d){ return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  function startOfWeek(d){
+    const day = d.getDay(); // 0=日,1=月...
+    const diff = (day === 0) ? 6 : day - 1; // 月曜始まり
+    const s = new Date(d.getFullYear(), d.getMonth(), d.getDate() - diff);
+    return s;
+  }
+  function startOfMonth(d){ return new Date(d.getFullYear(), d.getMonth(), 1); }
+  function startOfYear(d){ return new Date(d.getFullYear(), 0, 1); }
+
+  // signalCols: pnlが付与された、signalありのcolumnsの配列
+  function computePeriodPnL(signalCols){
+    const now = new Date();
+    const bounds = {
+      day: startOfDay(now),
+      week: startOfWeek(now),
+      month: startOfMonth(now),
+      year: startOfYear(now)
+    };
+    const totals = {day: 0, week: 0, month: 0, year: 0};
+    const counted = {day: false, week: false, month: false, year: false};
+    signalCols.forEach(c => {
+      if (c.pnl === null || c.pnl === undefined) return;
+      if (!c.signalTs || typeof c.signalTs !== 'string' || !c.signalTs.includes('T')) return; // 年情報のない古いデータは除外
+      const d = new Date(c.signalTs);
+      if (isNaN(d.getTime())) return;
+      Object.keys(bounds).forEach(key => {
+        if (d >= bounds[key]){ totals[key] += c.pnl; counted[key] = true; }
+      });
+    });
+    return {totals, counted};
+  }
+
+  function renderPeriodPnL(signalCols){
+    const {totals, counted} = computePeriodPnL(signalCols);
+    const map = {day: 'pnlDay', week: 'pnlWeek', month: 'pnlMonth', year: 'pnlYear'};
+    Object.keys(map).forEach(key => {
+      const el = $(map[key]);
+      if (!counted[key]){
+        el.textContent = '—';
+        el.className = 'v';
+      } else {
+        el.textContent = (totals[key] >= 0 ? '+' : '') + Math.round(totals[key]).toLocaleString('ja-JP');
+        el.className = 'v ' + (totals[key] >= 0 ? 'profit' : 'loss');
+      }
+    });
+  }
+
+  // ---------- Rendering ----------
+  function render(){
+    const vals = prices.map(p => p.value);
+    const columns = computeKagi(prices, reversal, breakout);
+    const totalPnl = attachPnL(columns);
+
+    // stats
+    $('statCount').textContent = vals.length;
+    $('statCols').textContent = columns.length;
+    $('statLatest').textContent = vals.length ? vals[vals.length-1].toLocaleString('ja-JP') : '—';
+    const pnlEl = $('statPnl');
+    const hasSignals = columns.some(c => c.signal);
+    if (hasSignals){
+      pnlEl.textContent = (totalPnl >= 0 ? '+' : '') + Math.round(totalPnl).toLocaleString('ja-JP');
+      pnlEl.className = 'v ' + (totalPnl >= 0 ? 'profit' : 'loss');
+    } else {
+      pnlEl.textContent = '—';
+      pnlEl.className = 'v';
+    }
+    const dirEl = $('statDir');
+    if (columns.length){
+      const last = columns[columns.length-1];
+      if (last.signal === 'buy') dirEl.textContent = '買い注文 ↑';
+      else if (last.signal === 'sell') dirEl.textContent = '売り注文 ↓';
+      else dirEl.textContent = last.dir === 'up' ? '上げ(継続)' : '下げ(継続)';
+      dirEl.className = 'v ' + (last.thick ? 'thick' : 'thin');
+    } else {
+      dirEl.textContent = '—';
+      dirEl.className = 'v';
+    }
+    $('subLine').textContent = `転換幅:${reversal}円 ／ ブレイク幅:${breakout}円 ／ データ ${vals.length}件`;
+
+    renderChart(columns);
+    renderLog();
+    renderSignals(columns);
+    renderPeriodPnL(columns.filter(c => c.signal));
+  }
+
+  function renderSignals(columns){
+    const body = $('signalBody');
+    const noHint = $('noSignalHint');
+    body.innerHTML = '';
+    const signalCols = columns.filter(c => c.signal);
+    if (signalCols.length === 0){
+      noHint.style.display = 'block';
+      return;
+    }
+    noHint.style.display = 'none';
+    signalCols.slice().reverse().forEach((c, i) => {
+      const num = signalCols.length - i;
+      const tr = document.createElement('tr');
+      const label = c.signal === 'buy' ? '買い注文' : '売り注文';
+      const color = c.signal === 'buy' ? 'var(--thick)' : 'var(--thin)';
+      let pnlHtml = '—';
+      if (c.pnl !== null && c.pnl !== undefined){
+        const pnlColor = c.pnl >= 0 ? 'var(--profit)' : 'var(--thick)';
+        pnlHtml = `<span style="color:${pnlColor};font-weight:700;">${c.pnl >= 0 ? '+' : ''}${Math.round(c.pnl).toLocaleString('ja-JP')}</span>`;
+      }
+      tr.innerHTML = `
+        <td>${num}</td>
+        <td>${formatTsDisplay(c.signalTs)}</td>
+        <td>${c.signalPrice.toLocaleString('ja-JP')}</td>
+        <td style="color:${color};font-weight:700;">${label}</td>
+        <td>${pnlHtml}</td>
+      `;
+      body.appendChild(tr);
+    });
+  }
+
+  function renderChart(columns){
+    const svg = $('chartSvg');
+    const scrollBox = $('scrollBox');
+    const yAxis = $('yAxis');
+    const emptyMsg = $('emptyMsg');
+    if (!svg) return; // guard: called before DOM ready
+    svg.innerHTML = '';
+    yAxis.innerHTML = '';
+
+    if (columns.length === 0){
+      svg.style.display = 'none';
+      emptyMsg.style.display = 'block';
+      return;
+    }
+    svg.style.display = 'block';
+    emptyMsg.style.display = 'none';
+
+    const colWidth = 34;
+    const padTop = 60, padBottom = 64;
+    const height = 460;
+    const width = Math.max(colWidth * columns.length + 90, scrollBox.clientWidth || 300);
+
+    let minP = Infinity, maxP = -Infinity;
+    columns.forEach(c => {
+      minP = Math.min(minP, c.yStart, c.yEnd);
+      maxP = Math.max(maxP, c.yStart, c.yEnd);
+    });
+    if (minP === maxP){ minP -= 10; maxP += 10; }
+    const priceRange = maxP - minP;
+    const usableH = height - padTop - padBottom;
+
+    function toY(price){
+      return padTop + (1 - (price - minP) / priceRange) * usableH;
+    }
+
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+
+    const ns = 'http://www.w3.org/2000/svg';
+    // gridlines
+    const gridCount = 5;
+    for (let i = 0; i <= gridCount; i++){
+      const y = padTop + (usableH / gridCount) * i;
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', 0); line.setAttribute('x2', width);
+      line.setAttribute('y1', y); line.setAttribute('y2', y);
+      line.setAttribute('stroke', '#1d2330');
+      line.setAttribute('stroke-width', '1');
+      svg.appendChild(line);
+    }
+
+    // columns + connectors
+    let prevX = null, prevY = null;
+    columns.forEach((c, i) => {
+      const x = 40 + i * colWidth;
+      const y1 = toY(c.yStart);
+      const y2 = toY(c.yEnd);
+      const color = c.thick ? getComputedColor('--thick') : getComputedColor('--thin');
+
+      if (prevX !== null){
+        const hline = document.createElementNS(ns, 'line');
+        hline.setAttribute('x1', prevX); hline.setAttribute('x2', x);
+        hline.setAttribute('y1', prevY); hline.setAttribute('y2', prevY);
+        hline.setAttribute('stroke', '#5b6478');
+        hline.setAttribute('stroke-width', '1.5');
+        svg.appendChild(hline);
+      }
+
+      const vline = document.createElementNS(ns, 'line');
+      vline.setAttribute('x1', x); vline.setAttribute('x2', x);
+      vline.setAttribute('y1', y1); vline.setAttribute('y2', y2);
+      vline.setAttribute('stroke', color);
+      vline.setAttribute('stroke-width', c.thick ? '5' : '2');
+      vline.setAttribute('stroke-linecap', 'round');
+      svg.appendChild(vline);
+
+      prevX = x; prevY = y2;
+    });
+
+    // buy/sell signal markers (丸印 + ラベル)、手書きスケッチのスタイルに合わせる
+    columns.forEach((c, i) => {
+      if (!c.signal) return;
+      const x = 40 + i * colWidth;
+      const y = toY(c.signalPrice);
+      const isBuy = c.signal === 'buy';
+      const color = isBuy ? getComputedColor('--thick') : getComputedColor('--thin');
+      const labelY = isBuy ? y - 30 : y + 30;
+      const labelX = x + 16;
+
+      const leader = document.createElementNS(ns, 'line');
+      leader.setAttribute('x1', x); leader.setAttribute('y1', y);
+      leader.setAttribute('x2', labelX); leader.setAttribute('y2', labelY);
+      leader.setAttribute('stroke', color);
+      leader.setAttribute('stroke-width', '1.5');
+      svg.appendChild(leader);
+
+      const circle = document.createElementNS(ns, 'circle');
+      circle.setAttribute('cx', x); circle.setAttribute('cy', y);
+      circle.setAttribute('r', 9);
+      circle.setAttribute('fill', 'none');
+      circle.setAttribute('stroke', color);
+      circle.setAttribute('stroke-width', '2.5');
+      svg.appendChild(circle);
+
+      const text = document.createElementNS(ns, 'text');
+      text.setAttribute('fill', color);
+      text.setAttribute('font-size', '13');
+      text.setAttribute('font-weight', '700');
+      text.setAttribute('font-family', 'var(--ui)');
+
+      const tspan1 = document.createElementNS(ns, 'tspan');
+      tspan1.setAttribute('x', labelX + 4);
+      tspan1.setAttribute('y', labelY + (isBuy ? -4 : 4));
+      tspan1.textContent = isBuy ? '買い' : '売り';
+      text.appendChild(tspan1);
+
+      if (c.pnl !== null && c.pnl !== undefined){
+        const pnlColor = c.pnl >= 0 ? getComputedColor('--profit') : getComputedColor('--thick');
+        const tspan2 = document.createElementNS(ns, 'tspan');
+        tspan2.setAttribute('x', labelX + 4);
+        tspan2.setAttribute('y', labelY + (isBuy ? -4 : 4) + (isBuy ? 16 : 16));
+        tspan2.setAttribute('fill', pnlColor);
+        tspan2.textContent = (c.pnl >= 0 ? '+' : '') + Math.round(c.pnl).toLocaleString('ja-JP');
+        text.appendChild(tspan2);
+      }
+      svg.appendChild(text);
+    });
+
+    // y-axis labels (fixed, non-scrolling)
+    for (let i = 0; i <= gridCount; i++){
+      const y = padTop + (usableH / gridCount) * i;
+      const price = maxP - (priceRange / gridCount) * i;
+      const label = document.createElement('span');
+      label.style.top = y + 'px';
+      label.textContent = Math.round(price).toLocaleString('ja-JP');
+      yAxis.appendChild(label);
+    }
+    yAxis.style.height = height + 'px';
+
+    // auto scroll to latest
+    requestAnimationFrame(() => { scrollBox.scrollLeft = scrollBox.scrollWidth; });
+  }
+
+  function getComputedColor(varName){
+    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  }
+
+  function renderLog(){
+    const body = $('logBody');
+    body.innerHTML = '';
+    prices.slice().reverse().forEach((p, idxRev) => {
+      const idx = prices.length - idxRev; // 1-indexed original position
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${idx}</td>
+        <td>${p.value.toLocaleString('ja-JP')}</td>
+        <td>${formatTsDisplay(p.ts)}</td>
+        <td><button class="delBtn" data-idx="${idx-1}" title="削除">✕</button></td>
+      `;
+      body.appendChild(tr);
+    });
+    body.querySelectorAll('.delBtn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const i = parseInt(btn.getAttribute('data-idx'), 10);
+        prices.splice(i, 1);
+        saveState();
+        render();
+      });
+    });
+  }
+
+  function parseNumber(str){
+    const cleaned = str.replace(/[,、\s円]/g, '');
+    const n = parseFloat(cleaned);
+    return isNaN(n) ? null : n;
+  }
+
+  function nowISO(){
+    return new Date().toISOString();
+  }
+
+  // 表示用フォーマット。新しいISO形式(例:2026-07-16T11:10:00.000Z)と、
+  // 古い形式(例:07/16 11:10, 年情報なし)の両方に対応する
+  function formatTsDisplay(ts){
+    if (!ts) return '';
+    if (typeof ts === 'string' && ts.includes('T')){
+      const d = new Date(ts);
+      if (isNaN(d.getTime())) return ts;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    return ts; // 古い形式はそのまま表示
+  }
+
+  function addPrice(val){
+    prices.push({value: val, ts: nowISO()});
+    saveState();
+    render();
+  }
+
+  // ---------- Event wiring ----------
+  $('addBtn').addEventListener('click', () => {
+    const v = parseNumber($('priceInput').value);
+    if (v === null) return;
+    addPrice(v);
+    $('priceInput').value = '';
+    $('priceInput').focus();
+  });
+
+  $('priceInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter'){ $('addBtn').click(); }
+  });
+
+  $('undoBtn').addEventListener('click', () => {
+    if (prices.length === 0) return;
+    prices.pop();
+    saveState();
+    render();
+  });
+
+  $('clearBtn').addEventListener('click', () => {
+    if (prices.length === 0) return;
+    if (confirm('入力した全データを削除します。よろしいですか?')){
+      prices = [];
+      saveState();
+      render();
+    }
+  });
+
+  $('reversalInput').addEventListener('change', () => {
+    const v = parseFloat($('reversalInput').value);
+    if (!isNaN(v) && v > 0){
+      reversal = v;
+      saveState();
+      render();
+    }
+  });
+
+  $('breakoutInput').addEventListener('change', () => {
+    const v = parseFloat($('breakoutInput').value);
+    if (!isNaN(v) && v > 0){
+      breakout = v;
+      saveState();
+      render();
+    }
+  });
+
+  $('bulkToggle').addEventListener('click', () => {
+    const area = $('bulkArea');
+    area.style.display = area.style.display === 'none' ? 'block' : 'none';
+  });
+
+  $('bulkAddBtn').addEventListener('click', () => {
+    const raw = $('bulkInput').value;
+    const parts = raw.split(/[\n,、\s]+/).filter(Boolean);
+    const vals = parts.map(parseNumber).filter(v => v !== null);
+    if (vals.length === 0) return;
+    vals.forEach(v => prices.push({value: v, ts: nowISO()}));
+    saveState();
+    $('bulkInput').value = '';
+    render();
+  });
+
+  window.addEventListener('resize', () => {
+    renderChart(computeKagi(prices, reversal, breakout));
+  });
+
+  loadState();
+})();
+</script>
+</body>
+</html>
